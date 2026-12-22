@@ -31,19 +31,9 @@ end
         MOI.RawOptimizerAttribute("solver"),
         NLPModelsOptimisers.optimisers,
     )
-    # The standard solve tests have no array sum objectives. Exercise solves
-    # with ArrayDiff below. NLPModelsJuMP does not report a solver version.
-    config = MOI.Test.Config(; exclude = Any[MOI.optimize!, MOI.SolverVersion])
-    MOI.Test.runtests(
-        model,
-        config;
-        include = [
-            "test_attribute_",
-            "test_model_",
-            "test_objective_",
-            "test_variable_",
-        ],
-    )
+    # NLPModelsJuMP does not report a solver version.
+    config = MOI.Test.Config(; exclude = Any[MOI.SolverVersion])
+    MOI.Test.runtests(model, config)
 end
 
 @testset "Neural network" begin
@@ -88,7 +78,7 @@ end
         @test_throws "nonlinear sum" optimize!(model)
     end
     @objective(model, Max, sum(x .^ 2))
-    @test_throws "nonlinear sum" optimize!(model)
+    @test_throws MOI.SetAttributeNotAllowed{MOI.ObjectiveSense} optimize!(model)
     @test !MOI.supports_constraint(
         backend(model),
         MOI.VariableIndex,
@@ -96,7 +86,8 @@ end
     )
     other = Model()
     @variable(other, y >= 0)
-    @test_throws "constraints" NLPModelsJuMP.nlp_model(
+    err = MOI.UnsupportedConstraint{MOI.VariableIndex,MOI.GreaterThan{Float64}}
+    @test_throws err NLPModelsJuMP.nlp_model(
         NLPModelsOptimisers.SumFormat(),
         other,
     )

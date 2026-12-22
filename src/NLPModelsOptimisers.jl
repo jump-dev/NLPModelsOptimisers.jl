@@ -75,14 +75,20 @@ function NLPModelsJuMP.supports_constraint(::SumFormat, model, F, S)
 end
 
 function NLPModelsJuMP.nlp_model(::SumFormat, src, dest, backend)
-    if !isempty(MOI.get(src, MOI.ListOfConstraintTypesPresent()))
-        error("SumFormat does not support constraints or variable bounds.")
+    types = MOI.get(src, MOI.ListOfConstraintTypesPresent())
+    if !isempty(types)
+        F, S = first(types)
+        msg = "SumFormat does not support constraints or variable bounds."
+        throw(MOI.UnsupportedConstraint{F,S}(msg))
+    end
+    msg = "SumFormat requires the minimization of a nonlinear sum."
+    if MOI.get(src, MOI.ObjectiveSense()) != MOI.MIN_SENSE
+        throw(MOI.SetAttributeNotAllowed(MOI.ObjectiveSense(), msg))
     end
     F = MOI.get(src, MOI.ObjectiveFunctionType())
-    if MOI.get(src, MOI.ObjectiveSense()) != MOI.MIN_SENSE ||
-       F != MOI.ScalarNonlinearFunction ||
-       MOI.get(src, MOI.ObjectiveFunction{F}()).head != :sum
-        error("SumFormat requires the minimization of a nonlinear sum.")
+    attr = MOI.ObjectiveFunction{F}()
+    if F != MOI.ScalarNonlinearFunction || MOI.get(src, attr).head != :sum
+        throw(MOI.SetAttributeNotAllowed(attr, msg))
     end
     return NLPModelsJuMP.nlp_model(src, dest, backend; hessian = false)
 end
