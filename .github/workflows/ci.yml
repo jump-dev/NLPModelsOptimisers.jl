@@ -30,7 +30,6 @@ jobs:
         run: |
           import Pkg
           Pkg.add([
-              Pkg.PackageSpec(name="NLPModelsJuMP", rev="main"),
               Pkg.PackageSpec(url="https://github.com/jump-dev/ArrayDiff.jl"),
           ])
       - uses: julia-actions/julia-buildpkg@v1
