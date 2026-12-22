@@ -1,0 +1,4 @@
+name = "NLPModelsOptimisers"
+uuid = "23048fc4-2e10-484b-a514-e34824de4b01"
+version = "0.1.0"
+authors = ["Benoît Legat <benoit.legat@gmail.com>"]
