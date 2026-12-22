@@ -74,9 +74,33 @@ value.(W)                  # approximately [2.0 -1.0]
 | `"rule"` | `Optimisers.Adam(0.05)` | Optimisers.jl update rule |
 | `"max_iter"` | `10_000` | Maximum number of updates |
 | `"tol"` | `1e-6` | Stopping tolerance on the Euclidean norm of the gradient |
+| `"batch_size"` | `nothing` | Number of sample columns per update, or all columns by default |
 
 Use `set_start_value` to initialize individual variables. The default is zero.
 Use `set_silent(model)` to suppress the solution summary.
+
+### Mini-batches
+
+For the example above, insert `set_attribute(model, "batch_size", 2)`
+before `optimize!(model)` to sample two of the three columns at each update.
+The gradient is taken on the **sum** over those columns, without rescaling.
+Each draw samples without replacement. The stopping test checks the full
+gradient before declaring convergence, and `objective_value(model)` always
+reports the full sum.
+
+With the default `ArrayDiff.Mode()`, mini-batching supports a matrix of
+losses built with broadcasts and matrix products. For example, given
+matrix variables `W1` and `W2`, the following objective keeps the samples
+in columns.
+
+```julia
+prediction = W2 * tanh.(W1 * X)
+@objective(model, Min, sum((prediction .- Y) .^ 2))
+```
+
+The batch evaluator uses matching views of `X` and `Y` and keeps both
+weight matrices intact. Operations that mix sample columns, such as a
+transpose of the prediction, are unsupported.
 
 ## MathOptInterface API
 
