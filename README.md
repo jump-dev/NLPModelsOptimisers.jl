@@ -88,9 +88,9 @@ Each draw samples without replacement. The stopping test checks the full
 gradient before declaring convergence, and `objective_value(model)` always
 reports the full sum.
 
-With the default `ArrayDiff.Mode()`, mini-batching supports a matrix of
-losses built with broadcasts and matrix products. For example, given
-matrix variables `W1` and `W2`, the following objective keeps the samples
+Mini-batching supports a matrix of losses built with broadcasts and matrix
+products, with an AD backend for array expressions such as `ArrayDiff.Mode()`
+or `ArrayDiff.DifferentiationBackend`. For example, given matrix variables `W1` and `W2`, the following objective keeps the samples
 in columns.
 
 ```julia
@@ -98,8 +98,9 @@ prediction = W2 * tanh.(W1 * X)
 @objective(model, Min, sum((prediction .- Y) .^ 2))
 ```
 
-The batch evaluator uses matching views of `X` and `Y` and keeps both
-weight matrices intact. Operations that mix sample columns, such as a
+The batch model is built once. Each update copies matching columns of `X` and
+`Y` into its data buffers and keeps both weight matrices intact. With
+`ArrayDiff.Mode()`, computing the batch gradient does not allocate. Operations that mix sample columns, such as a
 transpose of the prediction, are unsupported.
 
 ## MathOptInterface API

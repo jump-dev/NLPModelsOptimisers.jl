@@ -11,14 +11,7 @@ NLPModelsJuMP = "792afdf1-32c1-5681-94e0-d7bf7a5df49e"
 Optimisers = "3bd65402-5787-11e9-1adc-39752487f4e2"
 SolverCore = "ff4d7338-4cf1-434d-91df-b86cb86fb843"
 
-[weakdeps]
-ArrayDiff = "c45fa1ca-6901-44ac-ae5b-5513a4852d50"
-
-[extensions]
-NLPModelsOptimisersArrayDiffExt = "ArrayDiff"
-
 [compat]
-ArrayDiff = "0.1"
 LinearAlgebra = "1"
 MathOptInterface = "1.56"
 NLPModels = "0.21.12"

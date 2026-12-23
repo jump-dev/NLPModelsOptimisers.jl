@@ -8,26 +8,27 @@ module TestMiniBatch
 using JuMP
 using Test
 import ArrayDiff
+import DifferentiationInterface as DI
+import ForwardDiff
 import NLPModelsJuMP
 import NLPModelsOptimisers
 import Optimisers
 import Random
 
-function _model(batch_size)
+function _model(batch_size; backend = ArrayDiff.Mode())
     model = Model(NLPModelsJuMP.Optimizer)
     set_attribute(model, "solver", NLPModelsOptimisers.optimisers)
-    set_attribute(
-        model,
-        MOI.AutomaticDifferentiationBackend(),
-        ArrayDiff.Mode(),
-    )
+    set_attribute(model, MOI.AutomaticDifferentiationBackend(), backend)
     set_attribute(model, "batch_size", batch_size)
     set_silent(model)
     return model
 end
 
-@testset "One update on two of three columns" begin
-    model = _model(2)
+const BACKENDS =
+    [ArrayDiff.Mode(), ArrayDiff.DifferentiationBackend(DI.AutoForwardDiff())]
+
+@testset "One update on two of three columns" for backend in BACKENDS
+    model = _model(2; backend)
     set_attribute(model, "rule", Optimisers.Descent(0.1))
     set_attribute(model, "max_iter", 1)
     X = [1.0 0.5 0.2; 0.3 0.8 -0.5]
@@ -85,6 +86,30 @@ end
         set_attribute(model, "batch_size", b)
         @test_throws ArgumentError optimize!(model)
     end
+end
+
+_allocated(f, x, g) = @allocated f(x, g)
+
+@testset "Allocation-free batch gradient" begin
+    model = Model()
+    @variable(model, W1[1:3, 1:2], container = ArrayDiff.ArrayOfVariables)
+    @variable(model, W2[1:2, 1:3], container = ArrayDiff.ArrayOfVariables)
+    X, Y = rand(2, 10), rand(2, 10)
+    prediction = W2 * tanh.(W1 * X)
+    @objective(model, Min, sum((prediction .- Y) .^ 2))
+    sum_model, _ = NLPModelsJuMP.nlp_model(
+        NLPModelsOptimisers.SumFormat(),
+        model;
+        backend = ArrayDiff.Mode(),
+    )
+    grad! = NLPModelsOptimisers._batch_gradient(sum_model, 4)
+    x, g = rand(12), zeros(12)
+    grad!(x, g)
+    # The second call is at the same point and the third one at a new point.
+    grad!(x, g)
+    @test _allocated(grad!, x, g) == 0
+    x .+= 1
+    @test _allocated(grad!, x, g) == 0
 end
 
 @testset "Unsupported batches" begin

@@ -81,8 +81,10 @@ An unconstrained minimization with a nonlinear `sum` objective.
 """
 struct SumFormat <: NLPModelsJuMP.AbstractFormat end
 
-struct SumModel{N,F,B}
+# `terms` is the argument of the `sum` in terms of the variables of `src`.
+struct SumModel{N,M,F,B}
     nlp::N
+    src::M
     terms::F
     backend::B
 end
@@ -113,14 +115,98 @@ function NLPModelsJuMP.nlp_model(::SumFormat, src, dest, backend)
         throw(MOI.SetAttributeNotAllowed(attr, msg))
     end
     nlp, indices = NLPModelsJuMP.nlp_model(src, dest, backend; hessian = false)
-    terms = MOI.Utilities.map_indices(indices, only(f.args))
-    return SumModel(nlp, terms, backend.inner), indices
+    return SumModel(nlp, src, only(f.args), backend.inner), indices
 end
 
-function _batch_gradient(backend, terms, nvar, batch_size)
-    return error(
-        "Mini-batching requires a matrix of losses and ArrayDiff.Mode().",
+# Array expressions such as `ArrayDiff.ArrayNonlinearFunction` share the `head`
+# and `args` of `MOI.ScalarNonlinearFunction` and add `size` and `broadcasted`.
+_is_matrix(::Any) = false
+
+function _is_matrix(f::MOI.AbstractVectorFunction)
+    return hasproperty(f, :broadcasted) && length(f.size) == 2
+end
+
+# Data matrix and the buffer holding its sampled columns. The AD backend keeps a
+# reference to the buffer so it acts as an array of parameters.
+struct BatchData{M<:AbstractMatrix{<:Real}}
+    data::M
+    buffer::Matrix{Float64}
+end
+
+function _load!(batch::BatchData, permutation)
+    for j in axes(batch.buffer, 2), i in axes(batch.buffer, 1)
+        batch.buffer[i, j] = batch.data[i, permutation[j]]
+    end
+    return
+end
+
+# Restrict `f` to `batch_size` columns. Each output column depends on the
+# corresponding columns of the broadcast arguments, or just the right operand
+# of a matrix product.
+_columns!(batches, f::Real, batch_size) = f
+
+function _columns!(batches, f::AbstractMatrix{<:Real}, batch_size)
+    if size(f, 2) == 1
+        return f
+    end
+    buffer = zeros(size(f, 1), batch_size)
+    push!(batches, BatchData(f, buffer))
+    return buffer
+end
+
+function _columns!(batches, f, batch_size)
+    if !_is_matrix(f)
+        error("Expected a column-wise matrix expression for mini-batching.")
+    elseif f.broadcasted
+        args = Any[_columns!(batches, a, batch_size) for a in f.args]
+    elseif f.head == :*
+        A, B = f.args
+        args = Any[A, _columns!(batches, B, batch_size)]
+    else
+        error("Cannot batch the array operation $(f.head).")
+    end
+    return typeof(f)(f.head, args, (f.size[1], batch_size), f.broadcasted)
+end
+
+# Return a function computing the gradient of the sum over a random batch. The
+# model is built once, then each call only changes the data in its buffers.
+function _batch_gradient(model::SumModel, batch_size)
+    if !_is_matrix(model.terms)
+        error("Mini-batching requires a matrix of losses.")
+    end
+    n = model.terms.size[2]
+    if !(1 <= batch_size <= n)
+        throw(ArgumentError("batch_size must be between 1 and $n."))
+    elseif batch_size == n
+        return nothing
+    end
+    batches = BatchData[]
+    terms = _columns!(batches, model.terms, batch_size)
+    nlp, _ = NLPModelsJuMP.nlp_model(
+        model.src;
+        model.backend,
+        hessian = false,
+        objective = MOI.ScalarNonlinearFunction(:sum, Any[terms]),
     )
+    permutation = collect(1:n)
+    last_x = fill(NaN, NLPModels.get_nvar(nlp))
+    return function (x, g)
+        # Partially shuffle the indices shared by all the data matrices.
+        for i in 1:batch_size
+            j = rand(i:n)
+            permutation[i], permutation[j] = permutation[j], permutation[i]
+        end
+        for batch in batches
+            _load!(batch, permutation)
+        end
+        if x == last_x
+            # Evaluators may reuse the results of the last point, unaware that
+            # the data changed. Move to another point to discard them.
+            NLPModels.grad!(nlp, fill!(last_x, NaN), g)
+        end
+        copyto!(last_x, x)
+        return NLPModels.grad!(nlp, x, g)
+    end
 end
 
 function optimisers(
@@ -131,8 +217,7 @@ function optimisers(
     if isnothing(batch_size)
         return optimisers(model.nlp; kwargs...)
     end
-    nvar = NLPModels.get_nvar(model.nlp)
-    grad! = _batch_gradient(model.backend, model.terms, nvar, batch_size)
+    grad! = _batch_gradient(model, batch_size)
     return _solve(model.nlp, grad!; kwargs...)
 end
 
