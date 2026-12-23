@@ -2,3 +2,20 @@ name = "NLPModelsOptimisers"
 uuid = "23048fc4-2e10-484b-a514-e34824de4b01"
 version = "0.1.0"
 authors = ["Benoît Legat <benoit.legat@gmail.com>"]
+
+[deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
+NLPModels = "a4795742-8479-5a88-8948-cc11e1c8c1a6"
+NLPModelsJuMP = "792afdf1-32c1-5681-94e0-d7bf7a5df49e"
+Optimisers = "3bd65402-5787-11e9-1adc-39752487f4e2"
+SolverCore = "ff4d7338-4cf1-434d-91df-b86cb86fb843"
+
+[compat]
+LinearAlgebra = "1"
+MathOptInterface = "1.56"
+NLPModels = "0.21.12"
+NLPModelsJuMP = "0.16"
+Optimisers = "0.4"
+SolverCore = "0.3.10"
+julia = "1.10"
